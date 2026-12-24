@@ -118,13 +118,16 @@ interface CheckoutForm {
   idempotency_key: string;
 }
 
-export function checkoutMutation(qc: QueryClient): UseMutationOptions<Order, Error, CheckoutForm, number> {
+interface DraftForm {
+  draftId: string;
+  address: string;
+  payment_method: "cash" | "card";
+  recipient_name: string;
+}
+
+function placing<V>(qc: QueryClient, send: (vars: V) => Promise<Order>): UseMutationOptions<Order, Error, V, number> {
   return {
-    mutationFn: (vars) =>
-      api<Order>("/orders/checkout", {
-        method: "POST",
-        body: JSON.stringify(vars),
-      }),
+    mutationFn: send,
     onSuccess: () => {
       qc.setQueryData(["cart"], EMPTY_CART); // checkout clears the cart server-side
       qc.invalidateQueries({ queryKey: ["cart"] });
@@ -138,6 +141,22 @@ export function checkoutMutation(qc: QueryClient): UseMutationOptions<Order, Err
       }
     },
   };
+}
+
+export function checkoutMutation(qc: QueryClient) {
+  return placing<CheckoutForm>(qc, (vars) =>
+    api<Order>("/orders/checkout", { method: "POST", body: JSON.stringify(vars) }),
+  );
+}
+
+export function draftMutation(qc: QueryClient) {
+  return placing<DraftForm>(qc, ({ draftId, ...form }) =>
+    api<Order>(`/orders/drafts/${draftId}/confirm`, { method: "POST", body: JSON.stringify(form) }),
+  );
+}
+
+export function useConfirmDraft() {
+  return useSessionMutation(draftMutation(useQueryClient()));
 }
 
 export function useCheckout() {
