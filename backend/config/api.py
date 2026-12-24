@@ -2,6 +2,7 @@ from django.conf import settings
 from ninja import NinjaAPI, Schema
 
 from accounts.api import router as auth_router
+from assistant.api import router as assistant_router
 from cart.api import router as cart_router
 from common.ratelimit import Throttled
 from employee.api import router as employee_router
@@ -40,3 +41,4 @@ api.add_router("/menu", menu_router)
 api.add_router("/cart", cart_router)
 api.add_router("/orders", orders_router)
 api.add_router("/employee", employee_router)
+api.add_router("/assistant", assistant_router)

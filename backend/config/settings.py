@@ -35,6 +35,10 @@ INSTALLED_APPS = [
     "ops",
 ]
 
+# the process that serves the cart and order drafts as mcp tools; it holds no signing key, only asks for the public ones
+MCP_JWKS_URL = env("MCP_JWKS_URL", default="http://backend:8000/api/auth/jwks")
+MCP_ALLOWED_HOSTS = env.list("MCP_ALLOWED_HOSTS", default=["mcp:9200"])
+
 MIDDLEWARE = [
     "django_prometheus.middleware.PrometheusBeforeMiddleware",
     "django.middleware.security.SecurityMiddleware",
@@ -129,6 +133,10 @@ IDENTITY_JWT_PREVIOUS_KID = env("IDENTITY_JWT_PREVIOUS_KID", default="")
 # the employee panel reaches the operations command api only through this server, never from the browser
 OPERATIONS_API_URL = env("OPERATIONS_API_URL", default="http://operations-api:9000")
 
+# with it off the page shows no assistant and no token for it is issued
+ASSISTANT_ENABLED = env.bool("ASSISTANT_ENABLED", default=False)
+
+
 def _is_placeholder(value: str) -> bool:
     """
     a value the repository could have shipped as an example, by shape rather than by list
@@ -216,8 +224,8 @@ CSRF_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_SECURE = env.bool("DJANGO_COOKIE_SECURE", default=not DEBUG)
 CSRF_COOKIE_SECURE = env.bool("DJANGO_COOKIE_SECURE", default=not DEBUG)
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
-# public keys only: operations fetches them from backend:8000 inside the network, where there is no tls to redirect to
-SECURE_REDIRECT_EXEMPT = [r"^api/auth/jwks$", r"^metrics$"]
+# public data only: operations and the assistant fetch it from backend:8000 inside the network, where there is no tls to redirect to
+SECURE_REDIRECT_EXEMPT = [r"^api/auth/jwks$", r"^api/menu/products$", r"^metrics$"]
 
 if not DEBUG:
     # on unless deliberately disabled; SECURE_PROXY_SSL_HEADER above is what makes it correct behind the TLS ingress, and a stack reachable over plain HTTP is the failure this prevents

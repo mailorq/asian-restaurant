@@ -2,7 +2,7 @@
 name = "asian-restaurant"
 version = "0.1.0"
 description = "Asian Restaurant"
-requires-python = ">=3.13"
+requires-python = ">=3.13,<3.15"
 # the one list to edit; uv.lock pins everything these pull in, with hashes
 dependencies = [
     "Django==5.2.17",
@@ -22,6 +22,7 @@ dependencies = [
     "Pillow==12.3.0",
     "PyJWT[crypto]==2.13.0",
     "event-contracts",
+    "mcp==2.4.1",
 ]
 
 [dependency-groups]

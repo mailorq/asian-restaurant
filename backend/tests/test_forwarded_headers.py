@@ -23,7 +23,7 @@ def test_a_request_the_ingress_marked_https_is_not_redirected(client, settings):
 def test_a_plain_request_is_still_redirected(client, settings):
     settings.SECURE_SSL_REDIRECT = True
 
-    response = client.get("/api/menu/products", HTTP_X_FORWARDED_PROTO="http")
+    response = client.get("/api/auth/me", HTTP_X_FORWARDED_PROTO="http")
 
     assert response.status_code == 301
 
@@ -39,6 +39,14 @@ def test_the_public_keys_are_served_on_the_internal_plain_http_hop(client, setti
     assert response.json()["keys"]
 
 
+@pytest.mark.django_db
+def test_the_public_menu_is_served_on_the_internal_plain_http_hop(client, settings):
+    # the assistant reads it from backend:8000 inside the network, where there is no tls to redirect to
+    settings.SECURE_SSL_REDIRECT = True
+
+    assert client.get("/api/menu/products", HTTP_HOST="backend:8000").json() == []
+
+
 def test_the_metrics_are_served_on_the_internal_plain_http_hop(client, settings):
     # prometheus scrapes backend:8000 inside the network, where there is no tls to redirect to
     settings.SECURE_SSL_REDIRECT = True
@@ -52,7 +60,8 @@ def test_the_metrics_are_served_on_the_internal_plain_http_hop(client, settings)
 def test_only_the_internal_endpoints_skip_the_https_redirect(client, settings):
     settings.SECURE_SSL_REDIRECT = True
 
-    assert client.get("/api/menu/products", HTTP_HOST="backend:8000").status_code == 301
+    assert client.get("/api/menu/products/1", HTTP_HOST="backend:8000").status_code == 301
+    assert client.get("/api/cart", HTTP_HOST="backend:8000").status_code == 301
     assert client.get("/metricsx", HTTP_HOST="backend:8000").status_code == 301
 
 

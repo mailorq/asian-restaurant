@@ -9,7 +9,7 @@ from django.conf import settings
 from jwt.algorithms import RSAAlgorithm
 
 from accounts.models import has_operations_role
-from accounts.roles import roles_of
+from accounts.roles import StaffRole, roles_of, staff_role
 
 ISSUER = "identity"
 AUDIENCE = "operations"
@@ -63,6 +63,58 @@ def issue_employee_token(user) -> tuple[str, int]:
     }
     token = jwt.encode(claims, _private_key(), algorithm=ALGORITHM, headers={"kid": settings.IDENTITY_JWT_KID})
     return token, ttl
+
+
+ASSISTANT_AUDIENCE = "assistant"
+# asked for again by the page whenever it runs out, so a changed role reaches the assistant within this time
+ASSISTANT_TTL = 300
+_ASSISTANT_STAFF = {StaffRole.OPERATOR: "operator", StaffRole.MANAGER: "manager"}
+
+
+def _assistant_role(user) -> str:
+    if user is None:
+        return "guest"
+    if user.is_superuser:
+        return "admin"
+    return _ASSISTANT_STAFF.get(staff_role(user), "customer")
+
+
+def issue_assistant_token(user, *, guest: str | None, mode: str, address: str) -> tuple[str, int]:
+    """for whoever is asking, a guest included; the staff mode is only for those who hold a staff role"""
+    role = _assistant_role(user)
+    if mode == "staff" and role in ("guest", "customer"):
+        raise NotAuthorized("the staff mode needs a staff role")
+    now = int(time.time())
+    claims = {
+        "iss": ISSUER,
+        "aud": ASSISTANT_AUDIENCE,
+        "sub": f"guest:{guest}" if user is None else str(user.pk),
+        "role": role,
+        "mode": mode,
+        "net": address,
+        "jti": uuid.uuid4().hex,
+        "iat": now,
+        "exp": now + ASSISTANT_TTL,
+    }
+    token = jwt.encode(claims, _private_key(), algorithm=ALGORITHM, headers={"kid": settings.IDENTITY_JWT_KID})
+    return token, ASSISTANT_TTL
+
+
+ORDERS_AUDIENCE = "mcp"
+
+
+def issue_orders_token(user) -> str:
+    """lets the assistant work with the cart of this customer, and with nothing else of theirs"""
+    now = int(time.time())
+    claims = {
+        "iss": ISSUER,
+        "aud": ORDERS_AUDIENCE,
+        "sub": str(user.pk),
+        "jti": uuid.uuid4().hex,
+        "iat": now,
+        "exp": now + ASSISTANT_TTL,
+    }
+    return jwt.encode(claims, _private_key(), algorithm=ALGORITHM, headers={"kid": settings.IDENTITY_JWT_KID})
 
 
 def _jwk(public_key, kid: str) -> dict:
