@@ -11,6 +11,7 @@ class ProductOut(Schema):
     image: str | None = None
     ingredients: list[str] = []
     allergens: list[str] = []
+    allergens_declared: bool
     is_featured: bool
     available: bool
     stock: int

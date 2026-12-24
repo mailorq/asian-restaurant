@@ -5,7 +5,7 @@ import { Icon } from "../components/Icon";
 import { useUI } from "../stores/ui";
 import { useProduct, useProducts } from "../api/menu";
 import { useAddItem } from "../api/cart";
-import { CATEGORY_LABEL_ONE, formatPrice } from "../lib/menu";
+import { allergensText, CATEGORY_LABEL_ONE, formatPrice } from "../lib/menu";
 
 export function ProductPage({ id }: { id: number }) {
   const { data: product, isLoading, isError } = useProduct(id);
@@ -92,9 +92,7 @@ export function ProductPage({ id }: { id: number }) {
                 </span>
               ))}
             </div>
-            {product.allergens.length > 0 && (
-              <p className="mt-4 text-sm text-muted">Аллергены: {product.allergens.join(", ")}</p>
-            )}
+            <p className="mt-4 text-sm text-muted">{allergensText(product)}</p>
           </div>
 
           <div className="mt-10 flex flex-wrap items-center gap-3 border-t border-border pt-6 sm:flex-nowrap">

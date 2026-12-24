@@ -245,3 +245,11 @@ def test_a_sale_queued_behind_initial_stock_is_taken_from_it(monkeypatch):
     product.refresh_from_db()
     assert product.stock_quantity == 47
     assert met == "blocked"
+
+
+def test_the_seed_says_which_dishes_were_checked_for_allergens():
+    call_command("seed_menu")
+    # every dish of the seed names its allergens or says there are none
+    assert not Product.objects.filter(allergens_declared=False).exists()
+    assert Product.objects.filter(allergens="", allergens_declared=True).exists()
+    assert seed_menu._split_allergens("Просто суп.") == ("Просто суп.", "", False)

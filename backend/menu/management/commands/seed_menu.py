@@ -40,15 +40,16 @@ def _verify_photos(rows: list[dict]) -> None:
         raise CommandError("фото меню неполные: " + ", ".join(problems))
 
 
-def _split_allergens(description: str) -> tuple[str, str]:
+def _split_allergens(description: str) -> tuple[str, str, bool]:
+    """the description, its allergens and whether it says anything about them"""
     marker = "Аллергены:"
     if marker not in description:
-        return description.strip(), ""
+        return description.strip(), "", False
     desc, allergens = description.split(marker, 1)
     allergens = allergens.strip()
     if allergens.lower().startswith("отсутств"):
         allergens = ""
-    return desc.strip(), allergens
+    return desc.strip(), allergens, True
 
 
 class Command(BaseCommand):
@@ -72,7 +73,7 @@ class Command(BaseCommand):
             if not target.exists():
                 shutil.copy2(source, target)
 
-            description, allergens = _split_allergens(row["description"])
+            description, allergens, declared = _split_allergens(row["description"])
             with transaction.atomic():
                 product, is_new = Product.objects.get_or_create(
                     code=code,
@@ -81,6 +82,7 @@ class Command(BaseCommand):
                         "name": row["name"],
                         "description": description,
                         "allergens": allergens,
+                        "allergens_declared": declared,
                         "price": row["price"],
                         "image": row["image"],
                         "is_active": row["is_active"],

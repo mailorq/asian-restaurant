@@ -85,6 +85,7 @@ class ProductAdminForm(ProductWriteForm, forms.ModelForm):
             "name",
             "description",
             "allergens",
+            "allergens_declared",
             "price",
             "image",
             "ingredients",
