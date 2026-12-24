@@ -1,6 +1,8 @@
 import logging
+from dataclasses import dataclass
 from decimal import Decimal
 
+from asgiref.sync import sync_to_async
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, transaction
 from django.db.models import Max
@@ -28,6 +30,15 @@ class CheckoutError(Exception):
         self.message = message
         self.items = items or []
         super().__init__(message)
+
+
+@dataclass(frozen=True)
+class AgreedCart:
+    """the cart and the prices a customer agreed to: an order for anything else is not the one they confirmed"""
+
+    cart_id: str
+    version: int
+    prices: dict[int, Decimal]
 
 
 def _order_payload(order: Order, items: list[OrderItem]) -> dict:
@@ -72,6 +83,20 @@ def _details(user, raw_address: str, payment_method: str, recipient_name: str) -
     return raw_address.strip()[:500], payment_method, (recipient_name or "").strip() or user.first_name or ""
 
 
+def refuse_unsellable(products: dict[int, Product], cart_items: dict[int, int]) -> None:
+    problems = []
+    for product_id, quantity in cart_items.items():
+        product = products.get(product_id)
+        if product is None or not product.is_active:
+            problems.append({"product_id": product_id, "name": product.name if product else "", "reason": "unavailable"})
+        elif product.stock_quantity < quantity:
+            problems.append(
+                {"product_id": product_id, "name": product.name, "reason": "insufficient_stock", "available": product.stock_quantity}
+            )
+    if problems:
+        raise CheckoutError("cart_changed", "Корзина изменилась - проверьте наличие товаров", problems)
+
+
 @transaction.atomic
 def _create_order(
     user,
@@ -82,6 +107,7 @@ def _create_order(
     geo_result,
     idempotency_key,
     read_after,
+    agreed: AgreedCart | None,
 ):
     # the customer's checkouts commit one at a time from here, and a snapshot read before another of
     # their orders committed may hold what that order bought: it is turned back, not bought twice.
@@ -100,17 +126,10 @@ def _create_order(
         .order_by("id")
     }
 
-    problems = []
-    for product_id, quantity in cart_items.items():
-        product = locked.get(product_id)
-        if product is None or not product.is_active:
-            problems.append({"product_id": product_id, "name": product.name if product else "", "reason": "unavailable"})
-        elif product.stock_quantity < quantity:
-            problems.append(
-                {"product_id": product_id, "name": product.name, "reason": "insufficient_stock", "available": product.stock_quantity}
-            )
-    if problems:
-        raise CheckoutError("cart_changed", "Корзина изменилась — проверьте наличие товаров", problems)
+    refuse_unsellable(locked, cart_items)
+    # compared under the row locks: a price cannot move between this check and the order
+    if agreed is not None and any(locked[pid].price != agreed.prices.get(pid) for pid in cart_items):
+        raise CheckoutError("price_changed", "Цены изменились после расчета заказа - подготовьте его заново")
 
     address_text, payment_method, contact_name = details
     address = DeliveryAddress.objects.create(
@@ -198,6 +217,13 @@ async def purchases_to_settle(user) -> bool:
     return await _unknown_orders(user, cart).aexists()
 
 
+async def settled_cart_key(user) -> str:
+    """the customer's cart, ready to be read or written: what their orders bought has already left it"""
+    if await purchases_to_settle(user):
+        await sync_to_async(settle_purchases)(user)
+    return cart_service.user_key(user.id)
+
+
 async def cart_review(user) -> int | None:
     """the order of a previous release the cart may still hold, until its owner confirms the cart"""
     cart = await cart_service.read_state(cart_service.user_key(user.id))
@@ -275,7 +301,31 @@ def _replayed(user, order: Order, details: tuple[str, str, str]) -> Order:
     return _after_commit(user, order)
 
 
-def checkout(user, raw_address: str, payment_method: str, idempotency_key: str, recipient_name: str = "") -> Order:
+def cart_to_order(user) -> cart_service.CartState:
+    """the cart as the next order would take it, refused while it is empty or waits for its owner"""
+    # what earlier orders bought leaves the cart before it is read, or this order would buy it again
+    settle_purchases(user)
+    cart = cart_service.read_sync(cart_service.user_key(user.id))
+    if not cart.items:
+        raise CheckoutError("empty_cart", "Корзина пуста")
+    review = _unknown_orders(user, cart).order_by("pk").values_list("pk", flat=True).first()
+    if review is not None:
+        raise CheckoutError(
+            "cart_needs_review",
+            f"Корзина могла сохранить позиции заказа №{review}, оформленного до обновления сайта - "
+            "проверьте ее состав и подтвердите его",
+        )
+    return cart
+
+
+def checkout(
+    user,
+    raw_address: str,
+    payment_method: str,
+    idempotency_key: str,
+    recipient_name: str = "",
+    agreed: AgreedCart | None = None,
+) -> Order:
     details = _details(user, raw_address, payment_method, recipient_name)
     existing = Order.objects.filter(user=user, idempotency_key=idempotency_key).first()
     if existing is not None:
@@ -293,19 +343,10 @@ def checkout(user, raw_address: str, payment_method: str, idempotency_key: str, 
         if existing is not None:
             return _replayed(user, existing, details)
 
-    # what earlier orders bought leaves the cart before it is read, or this order would buy it again
-    settle_purchases(user)
-    cart = cart_service.read_sync(key)
+    cart = cart_to_order(user)
+    if agreed is not None and (cart.cart_id, cart.version) != (agreed.cart_id, agreed.version):
+        raise CheckoutError("cart_changed", "Корзина изменилась после расчета заказа - подготовьте его заново")
     cart_items, cart_version = cart.items, cart.version
-    if not cart_items:
-        raise CheckoutError("empty_cart", "Корзина пуста")
-    review = _unknown_orders(user, cart).order_by("pk").values_list("pk", flat=True).first()
-    if review is not None:
-        raise CheckoutError(
-            "cart_needs_review",
-            f"Корзина могла сохранить позиции заказа №{review}, оформленного до обновления сайта - "
-            "проверьте ее состав и подтвердите его",
-        )
     source_cart_id = _source_cart_id(user, cart.cart_id)
 
     geo_result = _geocode_safe(raw_address)  # external http, kept out of the transaction
@@ -320,6 +361,7 @@ def checkout(user, raw_address: str, payment_method: str, idempotency_key: str, 
             geo_result,
             idempotency_key,
             read_after,
+            agreed,
         )
     except IntegrityError:
         # a concurrent submit won the unique(idempotency_key) / (source_cart_id, version) race

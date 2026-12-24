@@ -212,6 +212,23 @@ class OrderItem(models.Model):
         return f"{self.product_name} × {self.quantity}"
 
 
+class OrderDraft(models.Model):
+    """an order counted for a customer to look at: nothing is reserved or sold until they confirm it"""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    # one per customer: a newer one replaces it
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    cart_id = models.CharField(max_length=64)
+    cart_version = models.PositiveIntegerField()
+    # product_id, name, quantity, unit_price as text
+    items = models.JSONField()
+    total = models.DecimalField(max_digits=10, decimal_places=2)
+    expires_at = models.DateTimeField()
+
+    def __str__(self) -> str:
+        return str(self.id)
+
+
 class OrderStatusHistory(models.Model):
     order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name="history")
     from_status = models.CharField(max_length=16, blank=True)
