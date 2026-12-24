@@ -1,0 +1,205 @@
+# the assistant on top of the base stack: docker compose -f compose.yaml -f compose.assistant.yaml up -d --build
+# without a key it answers by fixed rules; a real model takes ASSISTANT_LLM=gemini and the key in ops/assistant/gemini.key
+x-hardening: &hardening
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  mem_limit: 256m
+  pids_limit: 64
+
+x-assistant-build: &assistant-build
+  context: ./services/assistant
+  target: prod
+
+x-assistant-env: &assistant-env
+  ASSISTANT_SECRET_KEY: ${ASSISTANT_SECRET_KEY:-assistant-dev-insecure}
+  ASSISTANT_REDIS_URL: redis://assistant-redis:6379/0
+  ASSISTANT_STOREFRONT_URL: http://backend:8000
+  ASSISTANT_LLM: ${ASSISTANT_LLM:-fake}
+  ASSISTANT_GEMINI_MODEL: ${ASSISTANT_GEMINI_MODEL:-gemini-3.1-flash-lite}
+  ASSISTANT_GEMINI_API_KEY_FILE: /run/assistant/gemini.key
+
+services:
+  assistant-db:
+    image: pgvector/pgvector:1.0.0-pg16-trixie@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+    networks: [assistant_data]
+    environment:
+      POSTGRES_DB: assistant
+      POSTGRES_USER: assistant_bootstrap
+      POSTGRES_PASSWORD: ${ASSISTANT_DB_PASSWORD:-dev-assistant-bootstrap}
+    volumes:
+      - assistant_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U assistant_bootstrap -d assistant"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  # the limits on the provider count by day, so they are kept across a restart
+  assistant-redis:
+    image: redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+    command: ["redis-server", "--save", "", "--appendonly", "yes", "--maxmemory", "32mb", "--maxmemory-policy", "noeviction"]
+    user: "999:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 64m
+    pids_limit: 32
+    networks: [assistant_limiter]
+    volumes:
+      - assistant_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  assistant-db-provision:
+    image: postgres:16-alpine@sha256:721873c34ceb9f8d8fc265984940dc982404c105f19ad51be9fdc5970a6080ea
+    user: "70:70"
+    entrypoint: ["psql", "-X", "-q", "-f", "/provision.sql"]
+    volumes:
+      - ./ops/postgres/provision_assistant.sql:/provision.sql:ro
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 64m
+    pids_limit: 16
+    networks: [assistant_data]
+    environment:
+      PGHOST: assistant-db
+      PGDATABASE: assistant
+      PGUSER: assistant_bootstrap
+      PGPASSWORD: ${ASSISTANT_DB_PASSWORD:-dev-assistant-bootstrap}
+      ASSISTANT_DB_MIGRATOR_PASSWORD: ${ASSISTANT_DB_MIGRATOR_PASSWORD:-dev-assistant-migrator}
+      ASSISTANT_DB_RUNTIME_PASSWORD: ${ASSISTANT_DB_RUNTIME_PASSWORD:-dev-assistant-runtime}
+      ASSISTANT_DB_INGEST_PASSWORD: ${ASSISTANT_DB_INGEST_PASSWORD:-dev-assistant-ingest}
+    depends_on:
+      assistant-db:
+        condition: service_healthy
+    restart: "no"
+
+  assistant-migrate:
+    <<: *hardening
+    build: *assistant-build
+    networks: [assistant_data]
+    environment:
+      RUN_MIGRATIONS: "1"
+      ASSISTANT_SECRET_KEY: ${ASSISTANT_SECRET_KEY:-assistant-dev-insecure}
+      ASSISTANT_DATABASE_URL: postgres://assistant_migrator:${ASSISTANT_DB_MIGRATOR_PASSWORD:-dev-assistant-migrator}@assistant-db:5432/assistant
+    command: ["true"]
+    depends_on:
+      assistant-db-provision:
+        condition: service_completed_successfully
+    restart: "no"
+
+  assistant:
+    <<: *hardening
+    build: *assistant-build
+    environment:
+      <<: *assistant-env
+      ASSISTANT_ENABLED: "1"
+      ASSISTANT_DATABASE_URL: postgres://assistant_runtime:${ASSISTANT_DB_RUNTIME_PASSWORD:-dev-assistant-runtime}@assistant-db:5432/assistant
+      IDENTITY_JWKS_URL: http://backend:8000/api/auth/jwks
+      ASSISTANT_MCP_URL: http://mcp:9200/mcp
+    networks: [assistant_edge, assistant_internal, assistant_mcp, assistant_data, assistant_limiter, egress_assistant]
+    pids_limit: 128
+    volumes: &key
+      - ./ops/assistant:/run/assistant:ro
+    depends_on:
+      assistant-migrate:
+        condition: service_completed_successfully
+      assistant-redis:
+        condition: service_healthy
+    expose:
+      - "9100"
+    restart: unless-stopped
+
+  # the cart and order drafts of the storefront as mcp tools, for the assistant alone. it runs the storefront's code on the
+  # storefront's data, and takes the public keys from the backend instead of holding the signing one
+  mcp:
+    <<: *hardening
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      target: prod
+    env_file: [.env]
+    command:
+      - gunicorn
+      - mcp_server.asgi:application
+      - --worker-class=config.workers.BoundedUvicornWorker
+      - --bind=0.0.0.0:9200
+      - --workers=1
+      - --timeout=60
+      - --no-control-socket
+      - --access-logfile=-
+    environment:
+      DATABASE_URL: postgres://storefront_runtime:${STOREFRONT_DB_RUNTIME_PASSWORD:-dev-storefront-runtime}@db:5432/${POSTGRES_DB}
+      DJANGO_DB_POOL_MAX_SIZE: "4"
+      MCP_JWKS_URL: http://backend:8000/api/auth/jwks
+      MCP_ALLOWED_HOSTS: mcp:9200
+    networks: [assistant_mcp, storefront, cache]
+    pids_limit: 192
+    depends_on:
+      storefront-migrate:
+        condition: service_completed_successfully
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    expose:
+      - "9200"
+    restart: unless-stopped
+
+  # the index of the knowledge base and of the menu, and the removal of old conversations
+  assistant-worker:
+    <<: *hardening
+    init: true
+    build: *assistant-build
+    command: python manage.py run_worker
+    environment:
+      <<: *assistant-env
+      ASSISTANT_DATABASE_URL: postgres://assistant_ingest:${ASSISTANT_DB_INGEST_PASSWORD:-dev-assistant-ingest}@assistant-db:5432/assistant
+    networks: [assistant_internal, assistant_data, assistant_limiter, egress_assistant]
+    volumes: *key
+    depends_on:
+      assistant-migrate:
+        condition: service_completed_successfully
+      assistant-redis:
+        condition: service_healthy
+      backend:
+        condition: service_started
+    restart: unless-stopped
+
+  backend:
+    environment:
+      ASSISTANT_ENABLED: "1"
+    networks: [assistant_internal]
+
+  frontend:
+    # read by the vite server of the dev override; nginx takes the address from its own config
+    environment:
+      VITE_ASSISTANT_PROXY: http://assistant:9100
+    networks: [assistant_edge]
+
+networks:
+  # the assistant calls the provider of the model, nothing else here has a route out
+  egress_assistant:
+  assistant_edge:
+    internal: true
+  assistant_internal:
+    internal: true
+  assistant_mcp:
+    internal: true
+  assistant_data:
+    internal: true
+  assistant_limiter:
+    internal: true
+
+volumes:
+  assistant_pgdata:
+  assistant_redis_data:

@@ -91,7 +91,7 @@ VALUED = {"-e", "--env", "--env-file", "-v", "--volume", "--mount", "-w", "--wor
           "--security-opt", "-m", "--memory", "--pids-limit", "-l", "--label", "--platform", "--pull", "-h",
           "--hostname", "--health-cmd", "--health-interval", "--health-timeout", "--health-retries", "--ulimit"}
 refs = []
-for dockerfile in ("backend/Dockerfile", "services/order_operations/Dockerfile", "frontend/Dockerfile"):
+for dockerfile in ("backend/Dockerfile", "services/order_operations/Dockerfile", "services/assistant/Dockerfile", "frontend/Dockerfile"):
     text = pathlib.Path(dockerfile).read_text(encoding="utf-8")
     stages = set(re.findall(r"^FROM\s+\S+\s+AS\s+(\S+)", text, re.M | re.I))
     refs += [(dockerfile, ref) for ref in re.findall(r"^FROM\s+(\S+)", text, re.M) if ref not in stages]

@@ -119,6 +119,49 @@ jobs:
       - run: uv run --locked python manage.py makemigrations --check --dry-run
       - run: uv run --locked pytest tests/ -q
 
+  # the model is the fake one: no key and no call to the provider leaves this job
+  assistant:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/assistant
+    services:
+      postgres:
+        image: pgvector/pgvector:1.0.0-pg16-trixie@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+        env:
+          POSTGRES_USER: assistant
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: assistant
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U assistant -d assistant"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine@sha256:858f009f9709ce576febc734aa78b8f6d624b82571f9ddb6bda4377c833b3499
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      ASSISTANT_DATABASE_URL: postgres://assistant:postgres@localhost:5432/assistant
+      ASSISTANT_REDIS_URL: redis://localhost:6379/0
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install uv==0.12.17
+      - run: uv sync --locked
+      - run: uv run --locked ruff check .
+      - run: uv run --locked python manage.py check
+      - run: uv run --locked python manage.py makemigrations --check --dry-run
+      - run: uv run --locked pytest -q
+
   contracts:
     timeout-minutes: 10
     runs-on: ubuntu-latest
@@ -148,6 +191,7 @@ jobs:
         run: test ! -e .env
       - run: bash scripts/check_no_secrets.sh
       - run: bash scripts/check_prod_config.sh
+      - run: bash scripts/check_assistant_config.sh
       # the release refuses weak and published secrets; here the check itself is held to every kind it must refuse
       - run: bash scripts/check_prod_secrets_test.sh
       # a release starts from a commit with a green CI run; the gate is held to every state a run can be in

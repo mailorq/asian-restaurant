@@ -23,7 +23,7 @@ if [ -n "$unexpected_env" ]; then
 fi
 
 # credential shapes that carry their own prefix, so a leak is recognisable without guessing at entropy
-tokens=$(git grep -lIE 'AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|xox[baprs]-[A-Za-z0-9-]{10,}|-----BEGIN [A-Z ]*KEY-----' -- . ':(exclude)scripts/check_no_secrets.sh' 2>/dev/null || true)
+tokens=$(git grep -lIE 'AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|xox[baprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|-----BEGIN [A-Z ]*KEY-----' -- . ':(exclude)scripts/check_no_secrets.sh' 2>/dev/null || true)
 if [ -n "$tokens" ]; then
   echo "FAIL: credential-shaped strings in tracked files:"; echo "$tokens"; fail=1
 fi

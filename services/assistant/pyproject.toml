@@ -1,0 +1,44 @@
+[project]
+name = "assistant"
+version = "0.1.0"
+description = "AI assistant of the storefront and the staff panel: retrieval, model calls and answer checks."
+requires-python = ">=3.13"
+# the one list to edit; uv.lock pins everything these pull in, with hashes
+dependencies = [
+    "Django==5.2.17",
+    "django-ninja==1.7.0",
+    "django-environ==0.14.0",
+    "psycopg[binary,pool]==3.3.4",
+    "psycopg-pool==3.3.1",
+    "pgvector==0.5.1",
+    "redis==8.0.1",
+    "httpx==0.29.0",
+    "PyJWT[crypto]==2.13.0",
+    "gunicorn==26.2.0",
+    "uvicorn[standard]==0.52.4",
+    "mcp==2.4.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest==9.1.1",
+    "pytest-django==4.12.0",
+    "ruff==0.15.22",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+extend-exclude = ["**/migrations/**"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "DJ"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings"
+python_files = ["test_*.py"]
+addopts = "-ra"
