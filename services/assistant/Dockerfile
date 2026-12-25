@@ -19,5 +19,5 @@ FROM base AS prod
 RUN groupadd --system --gid 10001 app \
     && useradd --system --uid 10001 --gid app --no-create-home --home-dir /nonexistent --shell /usr/sbin/nologin app
 USER 10001:10001
-# the timeout covers two model calls in a row, each with one retry
-CMD ["gunicorn", "config.asgi:application", "-k", "config.workers.BoundedUvicornWorker", "--bind", "0.0.0.0:9100", "--timeout", "90", "--no-control-socket"]
+# the timeout is above the longest answer: the last model call starts at 50 s and lasts 45
+CMD ["gunicorn", "config.asgi:application", "-k", "config.workers.BoundedUvicornWorker", "--bind", "0.0.0.0:9100", "--timeout", "110", "--no-control-socket"]

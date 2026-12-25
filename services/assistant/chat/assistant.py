@@ -39,7 +39,7 @@ DISHES_CONSIDERED = 8
 # a menu longer than this is not listed by name in the schema of a question
 NAMES_IN_SCHEMA = 150
 # no call starts later than this after the question came in, so an answer or a refusal comes before the proxy gives up
-CALLS_DEADLINE = 35
+CALLS_DEADLINE = 50
 
 FindPassages = Callable[..., list[Found]]
 OrderDishes = Callable[..., list[int]]

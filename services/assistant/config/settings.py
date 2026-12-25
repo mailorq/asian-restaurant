@@ -39,7 +39,8 @@ GEMINI_API_KEY_FILE = env("ASSISTANT_GEMINI_API_KEY_FILE", default="")
 GEMINI_URL = env("ASSISTANT_GEMINI_URL", default="https://generativelanguage.googleapis.com/v1beta")
 GEMINI_MODEL = env("ASSISTANT_GEMINI_MODEL", default="gemini-3.1-flash-lite")
 GEMINI_EMBEDDING_MODEL = env("ASSISTANT_GEMINI_EMBEDDING_MODEL", default="gemini-embedding-2")
-LLM_TIMEOUT_SECONDS = env.float("ASSISTANT_LLM_TIMEOUT_SECONDS", default=15)
+# a call takes seconds as a rule and most of a minute now and then, a cut call is paid for and lost
+LLM_TIMEOUT_SECONDS = env.float("ASSISTANT_LLM_TIMEOUT_SECONDS", default=45)
 LLM_MAX_OUTPUT_TOKENS = env.int("ASSISTANT_LLM_MAX_OUTPUT_TOKENS", default=800)
 
 # the least cosine similarity a passage needs to be shown to the model; below it the answer is "I do not know"
