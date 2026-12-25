@@ -2,7 +2,9 @@ import json
 
 import httpx
 import pytest
+from django.core.exceptions import ImproperlyConfigured
 
+from llm import provider
 from llm.base import (
     EMBEDDING_DIMENSIONS,
     NOTHING_SPENT,
@@ -129,3 +131,24 @@ def test_vectors_must_match_the_texts_in_number_and_size():
             _model(
                 lambda request, w=wrong: httpx.Response(200, json={"embeddings": w})
             ).embed_passages(passages)
+
+
+@pytest.mark.parametrize("content", ["made-up\nsecond-line", "made-up key", "made-up-\u00e9"])
+def test_a_key_file_with_more_than_a_key_is_refused_unquoted(settings, tmp_path, content):
+    # an http library quotes a header it refuses, so such a value must not reach one
+    path = tmp_path / "provider-key"
+    path.write_text(content, encoding="utf-8")
+    settings.GEMINI_API_KEY_FILE = str(path)
+
+    with pytest.raises(ImproperlyConfigured) as refused:
+        provider._api_key()
+
+    assert "made-up" not in str(refused.value)
+
+
+def test_a_key_file_saved_with_a_byte_order_mark_is_read(settings, tmp_path):
+    path = tmp_path / "provider-key"
+    path.write_text("made-up\n", encoding="utf-8-sig")
+    settings.GEMINI_API_KEY_FILE = str(path)
+
+    assert provider._api_key() == "made-up"

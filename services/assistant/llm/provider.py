@@ -16,9 +16,12 @@ def _api_key() -> str:
         raise ImproperlyConfigured(
             "ASSISTANT_GEMINI_API_KEY_FILE must point to a file with the api key"
         )
-    key = path.read_text(encoding="utf-8").strip()
+    key = path.read_text(encoding="utf-8-sig").strip()
     if not key:
         raise ImproperlyConfigured("the api key file is empty")
+    # the http library quotes a header value it refuses, and that value would be the key
+    if not (key.isascii() and key.isprintable()) or " " in key:
+        raise ImproperlyConfigured("the api key file must hold the key alone, in one line")
     return key
 
 
