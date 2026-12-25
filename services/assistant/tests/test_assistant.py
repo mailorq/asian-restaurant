@@ -391,7 +391,7 @@ def test_a_dish_the_menu_does_not_have_is_asked_about(fields):
 
 def test_quantities_out_of_range_do_not_reach_the_cart():
     errands = Errands(Result(""))
-    plan = _plan("order", order_lines=[_line("Том Ям", quantity=5000)])
+    plan = _plan("order", order_lines=[_line("Том Ям", quantity=-1)])
     assert _reply(Scripted(plan, plan), run_errand=errands).answer == phrases.FAILED
     assert errands.asked == 0
 

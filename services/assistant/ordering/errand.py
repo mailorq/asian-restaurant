@@ -15,7 +15,7 @@ logger = logging.getLogger("assistant.ordering")
 
 QUANTITY_MAX = 50
 
-Action = Literal["add", "set", "remove"]
+Action = Literal["add", "less", "set", "remove"]
 Step = Literal["cart", "checkout", "status"]
 
 
@@ -73,8 +73,16 @@ async def run(tools: Tools, wanted: list[Wanted], step: Step) -> Result:
 async def _apply(tools: Tools, cart: Cart, item: Wanted, said: list[str], result: Result) -> Cart:
     for _ in range(2):
         had = cart.quantity(item.product_id)
-        target = {"add": had + item.quantity, "set": item.quantity, "remove": 0}[item.action]
-        target = min(target, QUANTITY_MAX)
+        target = {
+            "add": had + item.quantity,
+            "less": max(had - item.quantity, 0),
+            "set": item.quantity,
+            "remove": 0,
+        }[item.action]
+        if target > max(had, QUANTITY_MAX):
+            result.done = False
+            said.append(phrases.too_many(item.name, QUANTITY_MAX))
+            return cart
         if target == had:
             said.append(phrases.already(item.name, had))
             return cart

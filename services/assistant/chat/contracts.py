@@ -21,8 +21,9 @@ class _Strict(BaseModel):
 
 class OrderLine(_Strict):
     dish: str
-    action: Literal["add", "set", "remove"]
-    quantity: int = Field(ge=0, le=50)
+    action: Literal["add", "less", "set", "remove"]
+    # no upper bound: a number over the cart limit is refused aloud where the cart is changed
+    quantity: int = Field(ge=0)
 
 
 class Plan(_Strict):
@@ -123,10 +124,14 @@ def plan_schema(
                         "dish": {"type": "string", "enum": list(dishes)},
                         "action": {
                             "type": "string",
-                            "enum": ["add", "set", "remove"],
-                            "description": "add прибавляет к тому, что есть, set задает точное число",
+                            "enum": ["add", "less", "set", "remove"],
+                            "description": "add прибавляет, less убавляет на названное число, "
+                            "set задает точное число, remove убирает позицию целиком",
                         },
-                        "quantity": {"type": "integer", "description": "от 0 до 50"},
+                        "quantity": {
+                            "type": "integer",
+                            "description": "число, которое назвал человек, как есть, даже очень большое",
+                        },
                     },
                 ),
             }

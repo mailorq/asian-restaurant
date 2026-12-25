@@ -109,12 +109,14 @@ class FakeModel:
             offered = fields.get("order_lines") or {}
             names = offered.get("items", {}).get("properties", {}).get("dish", {}).get("enum", [])
             number = re.search(r"\d+", text)
-            action = "remove" if re.search(r"убер|удали", text) else "add"
+            action = "add"
+            if re.search(r"убер|удали", text):
+                action = "less" if number else "remove"
             reply["order_lines"] = [
                 {
                     "dish": name,
                     "action": action,
-                    "quantity": min(int(number.group()), 50) if number else 1,
+                    "quantity": int(number.group()) if number else 1,
                 }
                 for name in names
                 if _mentions(text, name)

@@ -38,6 +38,10 @@ def changed(name: str, had: int, now: int, *, wanted: int) -> str:
     return f"{_quoted(name)}: было {had}, стало {now}."
 
 
+def too_many(name: str, limit: int) -> str:
+    return f"{_quoted(name)} не изменил: помощник кладет не больше {limit} порций одной позиции."
+
+
 def already(name: str, quantity: int) -> str:
     if quantity == 0:
         return f"{_quoted(name)} в корзине и так нет."

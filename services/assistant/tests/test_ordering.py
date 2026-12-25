@@ -88,7 +88,8 @@ def _run(store, *wanted, step="cart"):
         ({3: 1}, (3, "add", 2), {3: 3}),
         ({3: 5}, (3, "set", 2), {3: 2}),
         ({3: 5}, (3, "remove", 1), {}),
-        ({3: 49}, (3, "add", 5), {3: 50}),
+        ({3: 3}, (3, "less", 1), {3: 2}),
+        ({3: 1}, (3, "less", 2), {}),
     ],
 )
 def test_the_cart_ends_as_it_was_asked(before, line, after):
@@ -96,6 +97,14 @@ def test_the_cart_ends_as_it_was_asked(before, line, after):
     result = _run(store, line)
     assert store.items == after
     assert result.done and result.cart_changed and result.draft is None
+
+
+@pytest.mark.parametrize("line", [(3, "add", 2), (3, "set", 10000)])
+def test_more_than_the_limit_is_refused_aloud_and_nothing_is_written(line):
+    store = Store({3: 49})
+    result = _run(store, line, step="checkout")
+    assert store.items == {3: 49} and "не больше 50" in result.text
+    assert not result.done and result.draft is None and "prepare" not in store.calls
 
 
 def test_nothing_is_written_when_the_cart_is_already_so():
