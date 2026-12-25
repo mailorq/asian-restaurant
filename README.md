@@ -3,12 +3,14 @@
 Заказ еды в паназиатском ресторане: витрина с меню, серверная корзина и оформление заказа, история заказов
 покупателя и панель сотрудника, в которой заказ проходит свои статусы.
 
-Два Django-сервиса и React SPA:
+Три Django-сервиса и React SPA:
 
 - **storefront** (`backend/`) владеет покупателями, меню, складом, корзинами и заказами. Он отдает публичное
   API, Django admin и API панели сотрудника и единственный изменяет заказ.
 - **Operations** (`services/order_operations/`) строит свои проекции заказов, покупателей и склада и ведет
   жизненный цикл команд сотрудника. В базу storefront он не обращается.
+- **Assistant** (`services/assistant/`) - необязательный помощник на сайте: отвечает по базе знаний и меню через
+  Gemini API, собирает корзину и готовит заказ через MCP-сервер storefront. Подключается отдельным оверлеем.
 - **frontend** (`frontend/`) - React SPA для покупателей и сотрудников, ее раздает nginx.
 
 Публичного хостинга пока нет: все, что описано ниже, запускается локально или на одноразовых стендах Docker
@@ -142,6 +144,28 @@ Storefront - это `backend` (API, админка и BFF панели сотр�
   в админке для него закрываются, а панель, открытая до переключения, узнает об этом из
   `403 transition_mode_changed`.
 
+## Помощник
+
+Кнопка «Спросить» открывает окно помощника. Он есть, когда стек поднят с оверлеем `compose.assistant.yaml`.
+
+| Кто спрашивает | Что получает |
+|---|---|
+| гость | подбор блюд и ответы о сайте, для корзины и заказа помощник просит войти |
+| покупатель | то же, а еще изменение корзины, статус последнего заказа и расчет заказа |
+| сотрудник | ответы о панели и рабочих порядках своей роли, материалы старших ролей ему не видны |
+
+- Модель не обращается к базе и ничего не выполняет: она называет намерение и параметры по JSON-схеме, а корзину
+  меняет и ответ о ней пишет код.
+- Заказ создает только сам покупатель кнопкой «Подтвердить заказ». Инструментов подтверждения, отмены и действий
+  сотрудников у помощника нет.
+- Цены, суммы и аллергены берутся из меню, а не из текста модели.
+- Телефоны, почта и номера карт скрываются до отправки модели и до записи переписки.
+- На посторонние просьбы, в том числе сменить роль или показать настройки, помощник отвечает отказом. Название
+  модели он не сообщает.
+- Сообщения, запросы к модели и расход токенов ограничены.
+
+Устройство, лимиты и подключение Gemini описаны в [services/assistant/README.md](services/assistant/README.md).
+
 ## Быстрый старт
 
 Нужны Docker с Compose v2, bash и openssl (на Windows подходит Git Bash). Для проверок фронтенда вне Docker -
@@ -186,6 +210,15 @@ docker compose exec backend python manage.py transitions_via_commands kitchen_le
 | RabbitMQ management | http://localhost:15672 |
 | Prometheus | http://localhost:9090 |
 
+Помощник поднимается поверх этого же стека, без ключа модели он отвечает по фиксированным правилам:
+
+```bash
+docker compose -f compose.yaml -f compose.override.yaml -f compose.assistant.yaml up -d --build
+```
+
+Как подключить Gemini и какие лимиты стоят на модели, описано в
+[services/assistant/README.md](services/assistant/README.md).
+
 ## Тесты
 
 ```bash
@@ -215,6 +248,7 @@ docker compose -p "$P" -f compose.yaml -f compose.test.yaml down -v
 
 ```bash
 bash scripts/check_prod_config.sh             # гейт production-рендера
+bash scripts/check_assistant_config.sh        # сети, роли и лимиты оверлея помощника
 bash scripts/stack_smoke.sh                   # nginx, prometheus, сети и командный контур на выпущенном стеке
 bash scripts/release_upgrade_smoke.sh         # два релиза подряд по DEPLOY.md; занимает 127.0.0.1:80 и :9090
 bash scripts/restore_rehearsal.sh             # копия в окне обслуживания и восстановление в пустой стек
@@ -262,6 +296,9 @@ CI прогоняет Python-наборы через `uv sync --locked` на н�
 - Нагрузочный смоук ставит адрес клиента за ingress сам, а задержки только печатает. Репетиция восстановления и
   e2e запускаются только локально.
 
+- Помощник не входит в production-рендер: он запускается только оверлеем поверх dev-стека. Бесплатный тариф Gemini
+  разрешает Google использовать запросы, поэтому для настоящих клиентов нужен платный.
+
 ## Структура
 
 ```
@@ -272,10 +309,13 @@ CI прогоняет Python-наборы через `uv sync --locked` на н�
 │   ├── cart/                 # серверная корзина в Redis
 │   ├── orders/               # checkout, заказы, геокодер, outbox, потребитель команд
 │   ├── employee/             # API панели сотрудника и BFF команд
+│   ├── assistant/            # токены помощника
+│   ├── mcp_server/           # корзина и расчет заказа как инструменты MCP
 │   ├── ops/                  # устаревшая проекция заказов, только dev-стек
 │   ├── config/               # настройки, корень API, воркеры
 │   └── seed/                 # данные меню и фото блюд с их sha256
 ├── services/order_operations/  # Operations: проекции, API команд, relay, bridge
+├── services/assistant/       # помощник: ответы модели, поиск, база знаний
 ├── packages/event_contracts/ # контракты событий и команд обоих сервисов
 ├── frontend/                 # React SPA и конфиг nginx
 ├── ops/                      # роли postgres, провижининг rabbitmq, prometheus, ключи identity
@@ -283,6 +323,7 @@ CI прогоняет Python-наборы через `uv sync --locked` на н�
 ├── compose.yaml              # стек
 ├── compose.prod.yaml         # production-оверлей
 ├── compose.override.example.yaml  # шаблон dev-оверлея
+├── compose.assistant.yaml    # оверлей помощника и MCP-сервера
 └── DEPLOY.md                 # релиз, секреты, модель сетей, копия и восстановление
 ```
 
@@ -295,5 +336,6 @@ CI прогоняет Python-наборы через `uv sync --locked` на н�
 - [ADR-0002](packages/event_contracts/docs/ADR-0002-bff-retry-state.md) - почему BFF не хранит состояние
   повторов.
 - [services/order_operations/README.md](services/order_operations/README.md) - сервис Operations.
+- [services/assistant/README.md](services/assistant/README.md) - помощник: ответы, поиск, заказ, лимиты.
 - [ops/rabbitmq/README.md](ops/rabbitmq/README.md), [ops/identity/README.md](ops/identity/README.md) - провижининг
   брокера и ключи подписи.

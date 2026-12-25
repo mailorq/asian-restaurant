@@ -7,7 +7,7 @@ from django.core.cache import cache
 from ninja.errors import HttpError
 
 
-def _client_ip(request) -> str:
+def client_ip(request) -> str:
     # X-Forwarded-For is client-controlled and spoofable unless a trusted reverse
     # proxy sanitizes it, so only honour it when the operator opts in.
     if getattr(settings, "RATELIMIT_TRUST_XFF", False):
@@ -35,7 +35,12 @@ class Throttled(HttpError):
         self.retry_after = window
 
 
-def _guard(hits: int, limit: int, window: int) -> None:
+def charge(bucket: str, limit: int, window: int) -> None:
+    """counts one more call; refused past the limit, and when it cannot be counted"""
+    try:
+        hits = _hit(bucket, window)
+    except Exception as exc:
+        raise HttpError(503, "Сервис временно недоступен. Повторите позже.") from exc
     if hits > limit:
         raise Throttled(window)
 
@@ -45,7 +50,7 @@ def rate_limit(scope: str, limit: int, window: int, per_user: bool = False):
         return (
             f"rl:{scope}:user:{request.auth.pk}"
             if per_user
-            else f"rl:{scope}:{_client_ip(request)}"
+            else f"rl:{scope}:{client_ip(request)}"
         )
 
     def decorator(view):
@@ -53,24 +58,14 @@ def rate_limit(scope: str, limit: int, window: int, per_user: bool = False):
 
             @functools.wraps(view)
             async def awrapper(request, *args, **kwargs):
-                bucket = bucket_of(request)
-                try:
-                    hits = await sync_to_async(_hit)(bucket, window)
-                except Exception as exc:
-                    raise HttpError(503, "Сервис временно недоступен. Повторите позже.") from exc
-                _guard(hits, limit, window)
+                await sync_to_async(charge)(bucket_of(request), limit, window)
                 return await view(request, *args, **kwargs)
 
             return awrapper
 
         @functools.wraps(view)
         def wrapper(request, *args, **kwargs):
-            bucket = bucket_of(request)
-            try:
-                hits = _hit(bucket, window)
-            except Exception as exc:
-                raise HttpError(503, "Сервис временно недоступен. Повторите позже.") from exc
-            _guard(hits, limit, window)
+            charge(bucket_of(request), limit, window)
             return view(request, *args, **kwargs)
 
         return wrapper

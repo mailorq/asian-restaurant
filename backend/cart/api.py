@@ -50,11 +50,9 @@ async def _resolve(request, response: HttpResponse) -> str:
     """
     user = await request.auser()
     if user.is_authenticated:
-        key = service.user_key(user.id)
         # before the guest merge and any write: both move the cart on, and what an order bought
         # has to leave it first, however the request that placed that order ended
-        if await order_service.purchases_to_settle(user):
-            await sync_to_async(order_service.settle_purchases)(user)
+        key = await order_service.settled_cart_key(user)
         guest_id = _read_cookie(request)
         if guest_id:
             await service.merge_guest_into_user(service.guest_key(guest_id), key)

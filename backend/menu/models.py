@@ -24,6 +24,13 @@ class Product(models.Model):
     name = models.CharField(max_length=120)
     description = models.TextField(blank=True)
     allergens = models.CharField(max_length=255, blank=True, default="")
+    # an empty list means "none" only when this is set; otherwise nobody has said anything about them
+    allergens_declared = models.BooleanField(
+        "аллергены проверены",
+        default=False,
+        db_default=False,
+        help_text="Отметьте, когда поле «Аллергены» проверено, в том числе если аллергенов нет",
+    )
     price = models.DecimalField(max_digits=8, decimal_places=2)
     image = models.ImageField(upload_to="products/", blank=True)
     ingredients = models.ManyToManyField(Ingredient, related_name="products", blank=True)

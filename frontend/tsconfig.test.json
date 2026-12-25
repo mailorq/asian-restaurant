@@ -12,6 +12,7 @@
     "src/lib/login.ts",
     "src/lib/session.ts",
     "src/lib/sessionCache.ts",
+    "src/api/assistant.ts",
     "src/api/cart.ts",
     "src/api/employee.ts",
     "src/api/orders.ts",

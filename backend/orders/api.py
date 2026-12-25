@@ -1,17 +1,20 @@
+import uuid
+
 from ninja import Router, Status
 from ninja.errors import HttpError
 from ninja.security import django_auth
 
 from common.ratelimit import rate_limit
 from config.pagination import DEFAULT_PAGE_SIZE, paginate
+from orders import drafts, service
 from orders import geocode as geo
-from orders import service
 from orders.models import DeliveryAddress, Order
 from orders.schemas import (
     AddressVerifyIn,
     AddressVerifyOut,
     CheckoutErrorOut,
     CheckoutIn,
+    DraftConfirmIn,
     LastAddressOut,
     OrderOut,
     PagedOrders,
@@ -21,6 +24,11 @@ router = Router(tags=["orders"], auth=django_auth)
 
 CHECKOUT_LIMIT = dict(scope="checkout", limit=10, window=60)
 GEOCODE_LIMIT = dict(scope="geocode", limit=20, window=60)
+
+# what the customer has to look at again; anything else is wrong with the request itself
+CONFLICTS = frozenset(
+    {"cart_changed", "price_changed", "checkout_replayed", "cart_needs_review", "draft_expired"}
+)
 
 
 def _with_relations(queryset):
@@ -52,6 +60,11 @@ def last_address(request):
     return {"address": address.address, "is_verified": address.is_verified}
 
 
+def _refused(exc: service.CheckoutError) -> Status:
+    status = 409 if exc.code in CONFLICTS else 422
+    return Status(status, {"code": exc.code, "message": exc.message, "items": exc.items})
+
+
 @router.post("/checkout", response={200: OrderOut, 409: CheckoutErrorOut, 422: CheckoutErrorOut})
 @rate_limit(**CHECKOUT_LIMIT)
 def checkout(request, data: CheckoutIn):
@@ -60,8 +73,22 @@ def checkout(request, data: CheckoutIn):
             request.auth, data.address, data.payment_method, data.idempotency_key, data.recipient_name
         )
     except service.CheckoutError as exc:
-        status = 409 if exc.code in ("cart_changed", "checkout_replayed", "cart_needs_review") else 422
-        return Status(status, {"code": exc.code, "message": exc.message, "items": exc.items})
+        return _refused(exc)
+    return Status(200, _with_relations(Order.objects).get(pk=order.pk))
+
+
+@router.post(
+    "/drafts/{draft_id}/confirm",
+    response={200: OrderOut, 409: CheckoutErrorOut, 422: CheckoutErrorOut},
+)
+@rate_limit(**CHECKOUT_LIMIT)
+def confirm_draft(request, draft_id: uuid.UUID, data: DraftConfirmIn):
+    try:
+        order = drafts.confirm(
+            request.auth, draft_id, data.address, data.payment_method, data.recipient_name
+        )
+    except service.CheckoutError as exc:
+        return _refused(exc)
     return Status(200, _with_relations(Order.objects).get(pk=order.pk))
 
 
