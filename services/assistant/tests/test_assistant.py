@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from chat import assistant, phrases
+from chat import assistant, contracts, phrases
 from chat.assistant import Assistant
 from chat.auth import Principal
 from llm.base import (
@@ -419,3 +419,16 @@ def test_the_staff_mode_does_not_order():
     assert _reply(model, OPERATOR, run_errand=errands).answer == phrases.NO_KNOWLEDGE_STAFF
     assert errands.asked == 0
     assert "order_lines" not in model.requests[0].schema["properties"]
+
+
+def test_the_plan_schema_states_no_lengths_or_bounds():
+    # gemini answered 400 "too many states" to a schema with them over the names of a real menu
+    names = [f"Блюдо {i}" for i in range(40)]
+    schema = contracts.plan_schema(
+        intents=contracts.CUSTOMER_INTENTS, ingredients=names, dishes=names
+    )
+
+    stated = json.dumps(schema)
+    assert not [
+        k for k in ("maxItems", "minItems", "maxLength", "minimum", "maximum") if k in stated
+    ]

@@ -66,11 +66,12 @@ def _object(required: tuple[str, ...], properties: dict) -> dict:
     }
 
 
+# the plan schema states no lengths or bounds: with closed lists as long as a menu gemini refuses such a schema
+# as too complex. they are said in words, and the classes above decide
 def _listed(values: tuple[str, ...] | list[str], at_most: int, description: str) -> dict:
     return {
         "type": "array",
-        "maxItems": at_most,
-        "description": description,
+        "description": f"{description}, не больше {at_most}",
         "items": {"type": "string", "enum": list(values)},
     }
 
@@ -115,8 +116,7 @@ def plan_schema(
             )
             properties["order_lines"] = {
                 "type": "array",
-                "maxItems": 5,
-                "description": "что сделать с позициями корзины, только при intent=order",
+                "description": "что сделать с позициями корзины, только при intent=order, не больше 5",
                 "items": _object(
                     ("dish", "action", "quantity"),
                     {
@@ -126,7 +126,7 @@ def plan_schema(
                             "enum": ["add", "set", "remove"],
                             "description": "add прибавляет к тому, что есть, set задает точное число",
                         },
-                        "quantity": {"type": "integer", "minimum": 0, "maximum": 50},
+                        "quantity": {"type": "integer", "description": "от 0 до 50"},
                     },
                 ),
             }
